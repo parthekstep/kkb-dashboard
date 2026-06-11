@@ -27,10 +27,27 @@ const DROP_REASON_LABELS = {
   other: "Other",
 };
 
+// Daily rate trends ignore days below this call volume — a handful of calls
+// produces meaningless 100%/0% spikes, not a real trend.
+const MIN_CALLS_FOR_RATE = 20;
+
 const yesNo = (v) => String(v ?? "").trim().toLowerCase() === "yes";
 const fmtPct = (n) => (Number.isFinite(n) ? n.toFixed(1) : "0.0") + "%";
 const fmtNum = (n) => Number(n || 0).toLocaleString("en-IN");
-const datePart = (s) => (typeof s === "string" ? s.slice(0, 10) : "");
+// Normalize call_datetime_ist to a YYYY-MM-DD bucket. Most rows are ISO
+// ("2026-05-20 19:01:54"), but some arrive as US format ("5/16/2026 19:01:54");
+// both must fold into the same day so charts and date filters stay consistent.
+const datePart = (s) => {
+  if (typeof s !== "string") return "";
+  const t = s.trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10);
+  const m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (m) {
+    const [, mo, d, y] = m;
+    return `${y}-${mo.padStart(2, "0")}-${d.padStart(2, "0")}`;
+  }
+  return t.slice(0, 10);
+};
 
 function computeMetrics(rows) {
   const totalCalls = rows.length;
@@ -116,6 +133,7 @@ function computeMetrics(rows) {
     }
   }
   const dailyRates = Object.entries(rateByDay)
+    .filter(([, b]) => b.total >= MIN_CALLS_FOR_RATE)
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([date, b]) => ({
       date,
