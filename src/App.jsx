@@ -100,6 +100,30 @@ function computeMetrics(rows) {
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([date, count]) => ({ date, count }));
 
+  // Per-day rate trends (per-call, bucketed by date).
+  // pickup = answered/total; engagement = picked calls >30s / picked calls;
+  // conversion = (applied OR tried-to-apply) / picked calls.
+  const rateByDay = {};
+  for (const r of rows) {
+    const d = datePart(r.call_datetime_ist);
+    if (!d) continue;
+    const b = (rateByDay[d] ||= { total: 0, answered: 0, engaged30: 0, converted: 0 });
+    b.total += 1;
+    if (yesNo(r.call_answered)) {
+      b.answered += 1;
+      if ((parseFloat(r.call_duration_seconds) || 0) > 30) b.engaged30 += 1;
+      if (yesNo(r.applied_to_job) || yesNo(r.tried_to_apply)) b.converted += 1;
+    }
+  }
+  const dailyRates = Object.entries(rateByDay)
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([date, b]) => ({
+      date,
+      pickupRate:     b.total > 0    ? +(100 * b.answered / b.total).toFixed(1)     : 0,
+      engagementRate: b.answered > 0 ? +(100 * b.engaged30 / b.answered).toFixed(1) : 0,
+      conversionRate: b.answered > 0 ? +(100 * b.converted / b.answered).toFixed(1) : 0,
+    }));
+
   // Drop reasons. Populated only for answered, non-applied calls.
   const dropReasonCounts = {};
   for (const r of rows) {
@@ -144,6 +168,7 @@ function computeMetrics(rows) {
     topicBreakdown,
     languageBreakdown,
     callsByDay,
+    dailyRates,
     dropReasons,
     dropReasonTotal,
   };
@@ -600,6 +625,52 @@ function DashboardContent({
                 </ResponsiveContainer>
               )}
             </div>
+          </div>
+        </section>
+
+        <section className="mb-8">
+          <h2 className="text-lg font-semibold text-[#1F3864] mb-3">
+            Daily Rate Trends
+          </h2>
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            {[
+              { key: "pickupRate", title: "Daily Pickup Rate", stroke: "#22C55E" },
+              { key: "engagementRate", title: "Daily Engagement Rate", stroke: "#F59E0B" },
+              { key: "conversionRate", title: "Daily Conversion Rate", stroke: "#3B82F6" },
+            ].map((c) => (
+              <div key={c.key} className="bg-[#F8F9FA] rounded-lg p-4">
+                <h3 className="text-base font-semibold text-[#1F3864] mb-3">
+                  {c.title}
+                </h3>
+                {loading ? (
+                  <div className="h-72 bg-gray-100 rounded animate-pulse" />
+                ) : metrics.dailyRates.length === 0 ? (
+                  <div className="h-72 flex items-center justify-center text-sm text-gray-500">
+                    No data
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height={300}>
+                    <LineChart data={metrics.dailyRates}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+                      <XAxis dataKey="date" tick={{ fontSize: 11 }} />
+                      <YAxis
+                        domain={[0, 100]}
+                        tick={{ fontSize: 11 }}
+                        tickFormatter={(v) => v + "%"}
+                      />
+                      <Tooltip formatter={(v) => v + "%"} />
+                      <Line
+                        type="monotone"
+                        dataKey={c.key}
+                        stroke={c.stroke}
+                        strokeWidth={2}
+                        dot={{ r: 3 }}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            ))}
           </div>
         </section>
 
