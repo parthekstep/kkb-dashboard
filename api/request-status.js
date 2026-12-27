@@ -31,6 +31,45 @@ export function withNextStep(text, bot) {
   }
 }
 
+// "Accept everyone" (?all=1). The bot sends only how many people the owner was told about; the ids never pass
+// through the model. Only the caller's own waiting applicants are read, and the oldest `told` of them are
+// accepted, so someone who applies after the number was spoken is never included.
+const MAX_ALL = 100; // the backend's own page limit
+export function pickTold(actions, told) {
+  return actions
+    .filter((a) => a.action_status === 'created' && a.action_type === 'apply' && UUID.test(a.action_id))
+    .slice(-told);
+}
+async function acceptAll(req, res, base, headers) {
+  const { acting_as_user_id, people_told, consent } = req.body ?? {};
+  const told = Number(people_told);
+  if (!UUID.test(acting_as_user_id)) return res.status(400).json({ error: 'INVALID_ID' });
+  if (!Number.isInteger(told) || told < 1 || told > MAX_ALL) return res.status(400).json({ error: 'INVALID_PEOPLE_TOLD' });
+  if (consent?.acknowledged !== true) return res.status(400).json({ error: 'CONSENT_REQUIRED' });
+  try {
+    const q = new URLSearchParams({
+      acting_as_user_id, ownership_role: 'received', action_status: 'created', action_type: 'apply', sort: 'recent', limit: String(MAX_ALL),
+    });
+    const list = await fetch(`${base}/api/v1/action/fetch?${q}`, { headers, redirect: 'error', signal: AbortSignal.timeout(6000) });
+    if (!list.ok) return res.status(502).json({ error: 'UPSTREAM_LIST_FAILED' });
+    const rows = pickTold((await list.json()).actions ?? [], told);
+    if (!rows.length) return res.status(200).json({ accepted: 0, not_saved: told });
+    const upstream = await fetch(`${base}/api/v1/action/update-status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(rows.map((a) => ({ action_id: a.action_id, action_status: 'accepted', acting_as_user_id, consent }))),
+      redirect: 'error',
+      signal: AbortSignal.timeout(10000),
+    });
+    const results = (await upstream.json()).results;
+    if (!Array.isArray(results)) return res.status(502).json({ error: 'UPSTREAM_REFUSED' });
+    const accepted = results.filter((r) => r.status === 'success').length;
+    return res.status(200).json({ accepted, not_saved: told - accepted });
+  } catch {
+    return res.status(502).json({ error: 'UPSTREAM_UNREACHABLE' });
+  }
+}
+
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'POST') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
@@ -41,6 +80,8 @@ export default async function handler(req, res) {
   const key = req.headers['x-api-key'];
   const org = req.headers['x-acting-org-id'];
   if (!key || !org) return res.status(401).json({ error: 'MISSING_CREDENTIALS' });
+
+  if (req.query.all === '1') return acceptAll(req, res, base, { 'x-api-key': key, 'x-acting-org-id': org });
 
   const { action_id, action_status, acting_as_user_id, consent } = req.body ?? {};
   if (!UUID.test(action_id) || !UUID.test(acting_as_user_id)) {
