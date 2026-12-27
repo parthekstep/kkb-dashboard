@@ -2,7 +2,8 @@
 //
 // Why it exists: the bot sometimes looked them up before the owner had agreed to talk, then asked "two
 // minutes?" and "accept everyone?" in one turn, so a yes to the first could count as a yes to the second. The
-// reply now says what has to happen first (next_step). It also returns only the fields the bot uses.
+// reply now says what has to happen first (next_step). It also returns only the fields the bot uses, and the
+// newest applicant's details, because the bot sometimes described the first person without looking them up.
 //
 // It holds no credentials: the caller's own x-api-key and x-acting-org-id are forwarded, and only to the two
 // hosts below. Nothing is stored or logged.
@@ -13,7 +14,32 @@ const HOSTS = {
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const NEXT_STEP =
   'If the owner has not yet said yes to the two-minute question in this call, your reply now is ONLY the Step 3 line, ending on that question: not a word about applicants until they answer it. ' +
-  'Before you describe any one person, the first one included, call get_request_details for that row: until its result is back you do not know their study or experience.';
+  'The first row carries that person in `applicant`: say their study and experience from it. Before you describe anyone in a later row, call get_request_details for that row. ';
+const COUNT_STEP =
+  'Later, once the owner says a posting is still needed and nothing is missing on it, your whole reply is the get_candidate_count call: its result carries the line to say.';
+
+// Never sent to the bot: it must not speak them, and masked values are unknown anyway.
+const PRIVATE = /name|phone|email|age$|gender|dob|birth|address/i;
+export function publicState(state) {
+  return Object.fromEntries(
+    Object.entries(state ?? {}).filter(([k, v]) => !PRIVATE.test(k) && v !== null && v !== '' && !JSON.stringify(v).includes('***')),
+  );
+}
+async function applicant(base, headers, item_id) {
+  try {
+    const r = await fetch(`${base}/api/v1/network/item/fetch_local`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify({ item_network: 'blue_dot', item_domain: 'seeker', item_type: 'profile_1.0', item_id, limit: 1, offset: 0 }),
+      redirect: 'error',
+      signal: AbortSignal.timeout(3000),
+    });
+    const item = r.ok ? (await r.json()).items?.[0] : null;
+    return item?.item_id === item_id ? publicState(item.item_state) : null;
+  } catch {
+    return null; // the bot then looks the person up itself
+  }
+}
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -38,7 +64,11 @@ export default async function handler(req, res) {
     const { meta, actions } = await upstream.json();
     if (!Number.isInteger(meta?.total) || !Array.isArray(actions)) return res.status(502).json({ error: 'UNEXPECTED_REPLY' });
     const rows = actions.map(({ action_id, source_item_id, target_item_id, distance_m }) => ({ action_id, source_item_id, target_item_id, distance_m }));
-    return res.status(200).json({ meta: { total: meta.total }, actions: rows, ...(rows.length ? { next_step: NEXT_STEP } : {}) });
+    if (rows.length) {
+      const about = await applicant(HOSTS[server], { 'x-api-key': key, 'x-acting-org-id': org }, rows[0].source_item_id);
+      if (about) rows[0].applicant = about;
+    }
+    return res.status(200).json({ meta: { total: meta.total }, actions: rows, next_step: (rows.length ? NEXT_STEP : '') + COUNT_STEP });
   } catch {
     return res.status(502).json({ error: 'UPSTREAM_UNREACHABLE' });
   }

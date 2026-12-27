@@ -21,11 +21,14 @@ const NEXT_STEP =
 // news that an employer had accepted the caller's own application.
 const NEXT_STEP_KKB =
   " Once no request is waiting: if get_my_applications returned a row in this call and you have not told the caller about it yet, say that employer accepted their application in this same reply, right after the result line and before any other question.";
+// DKB only (the default). After the applicants the bot sometimes forgot to look up the number of job seekers.
+const COUNT_STEP =
+  'Later, once the owner says a posting is still needed and nothing is missing on it, your whole reply is the get_candidate_count call: its result carries the line to say.';
 export function withNextStep(text, bot) {
   try {
     const body = JSON.parse(text);
     if (body === null || typeof body !== 'object' || Array.isArray(body)) return text;
-    return JSON.stringify({ ...body, next_step: bot === 'kkb' ? NEXT_STEP + NEXT_STEP_KKB : NEXT_STEP });
+    return JSON.stringify({ ...body, next_step: bot === 'kkb' ? NEXT_STEP + NEXT_STEP_KKB : `${NEXT_STEP} ${COUNT_STEP}` });
   } catch {
     return text;
   }
@@ -64,7 +67,7 @@ async function acceptAll(req, res, base, headers) {
     const results = (await upstream.json()).results;
     if (!Array.isArray(results)) return res.status(502).json({ error: 'UPSTREAM_REFUSED' });
     const accepted = results.filter((r) => r.status === 'success').length;
-    return res.status(200).json({ accepted, not_saved: told - accepted });
+    return res.status(200).json({ accepted, not_saved: told - accepted, next_step: COUNT_STEP });
   } catch {
     return res.status(502).json({ error: 'UPSTREAM_UNREACHABLE' });
   }
