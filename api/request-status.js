@@ -1,7 +1,8 @@
 // Relay for the KKB / DKB voice bots (Raya) answering an open connection request.
 //
 // Why it exists: Raya can only send a JSON object, while Signals POST /api/v1/action/update-status
-// only accepts an array. This wraps the one row in an array and passes it on. Nothing else.
+// only accepts an array. This wraps the one row in an array and passes it on, and adds one
+// next_step line to the reply (see NEXT_STEP).
 // Remove it once Signals accepts a single object (or the bots move to /actions/{id}/status).
 //
 // It holds no credentials: the caller's own x-api-key and x-acting-org-id are forwarded, and only to
@@ -11,6 +12,20 @@ const HOSTS = {
   dharwad: 'https://dharwad-signals.bluedotseconomy.org',
 };
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+// Read by the voice bot at the moment it is about to move on. Without it the bot sometimes described the
+// next person without looking them up. Anything that is not a JSON object is passed on untouched.
+const NEXT_STEP =
+  "Before you speak about another waiting request, call get_request_details for that row, unless you already did in this call. You know nothing about that person until its result is back.";
+export function withNextStep(text) {
+  try {
+    const body = JSON.parse(text);
+    if (body === null || typeof body !== 'object' || Array.isArray(body)) return text;
+    return JSON.stringify({ ...body, next_step: NEXT_STEP });
+  } catch {
+    return text;
+  }
+}
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -44,7 +59,7 @@ export default async function handler(req, res) {
     });
     const text = await upstream.text();
     res.setHeader('Content-Type', 'application/json');
-    return res.status(upstream.status).send(text);
+    return res.status(upstream.status).send(withNextStep(text));
   } catch {
     return res.status(502).json({ error: 'UPSTREAM_UNREACHABLE' });
   }
