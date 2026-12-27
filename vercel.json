@@ -4,6 +4,9 @@
   "outputDirectory": "dist",
   "installCommand": "npm install",
   "functions": {
-    "api/webhook.js": { "maxDuration": 30 }
+    "api/webhook.js": { "maxDuration": 30 },
+    "api/request-status.js": { "regions": ["bom1"] },
+    "api/waiting-requests.js": { "regions": ["bom1"] },
+    "api/candidate-count.js": { "regions": ["bom1"] }
   }
 }
