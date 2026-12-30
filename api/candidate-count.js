@@ -58,6 +58,8 @@ export default async function handler(req, res) {
     try {
       return res.status(200).json(inviteOffer((await strongNearby(HOSTS[server], key, job_id)).length, lang));
     } catch (e) {
+      // 422: the posting has no map location, so nobody can be placed near it. No offer, not an error.
+      if (e.status === 422) return res.status(200).json(inviteOffer(0, lang));
       return res.status(e.status ?? 502).json({ error: 'SEARCH_FAILED' });
     }
   }
