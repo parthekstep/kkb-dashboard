@@ -11,6 +11,22 @@
 // ?v=2 (2026-12-31): best match first instead of newest first, by the platform's match score, and best_matches =
 // how many of everyone waiting are a strong match, so the bot can offer to accept those first.
 import { HOSTS, UUID, PAGE, rankWaiting } from './_match.js';
+const OFFER = {
+  gzb: {
+    best_matches: 'आपकी जॉब पोस्टिंग पर [total शब्दों में] लोगों ने अप्लाई किया है, और इनमें से [best_matches शब्दों में] लोग आपके काम के लिए सबसे अच्छे मैच हैं। इन्हें एक्सेप्ट करने पर आपका नाम और नंबर इन्हें मिल जाएगा, और इनका आपको। क्या मैं पहले इन [best_matches शब्दों में] लोगों को एक्सेप्ट कर दूँ?',
+    everyone: 'आपकी जॉब पोस्टिंग पर [total शब्दों में] लोगों ने अप्लाई किया है, और ये सभी आपके काम के लिए अच्छे मैच हैं। एक्सेप्ट करने पर आपका नाम और नंबर इन सभी को मिल जाएगा, और इनका आपको। क्या मैं सबको एक साथ एक्सेप्ट कर दूँ?',
+  },
+  dharwad: {
+    best_matches: 'ನಿಮ್ಮ ಜಾಬ್ ಪೋಸ್ಟಿಂಗ್‌ಗೆ [total ಪದಗಳಲ್ಲಿ] ಜನ ಅಪ್ಲೈ ಮಾಡಿದ್ದಾರೆ, ಇವರಲ್ಲಿ [best_matches ಪದಗಳಲ್ಲಿ] ಜನ ನಿಮ್ಮ ಕೆಲಸಕ್ಕೆ ತುಂಬಾ ಚೆನ್ನಾಗಿ ಮ್ಯಾಚ್ ಆಗ್ತಾರೆ. ಇವರನ್ನ ಆಕ್ಸೆಪ್ಟ್ ಮಾಡಿದ್ರೆ ನಿಮ್ಮ ಹೆಸರು ಮತ್ತು ನಂಬರ್ ಇವರಿಗೆ ಸಿಗುತ್ತೆ, ಇವರದ್ದು ನಿಮಗೆ ಸಿಗುತ್ತೆ. ಮೊದಲು ಈ [best_matches ಪದಗಳಲ್ಲಿ] ಜನರನ್ನ ಆಕ್ಸೆಪ್ಟ್ ಮಾಡ್ಲಾ?',
+    everyone: 'ನಿಮ್ಮ ಜಾಬ್ ಪೋಸ್ಟಿಂಗ್‌ಗೆ [total ಪದಗಳಲ್ಲಿ] ಜನ ಅಪ್ಲೈ ಮಾಡಿದ್ದಾರೆ, ಇವರೆಲ್ಲರೂ ನಿಮ್ಮ ಕೆಲಸಕ್ಕೆ ಚೆನ್ನಾಗಿ ಮ್ಯಾಚ್ ಆಗ್ತಾರೆ. ಆಕ್ಸೆಪ್ಟ್ ಮಾಡಿದ್ರೆ ನಿಮ್ಮ ಹೆಸರು ಮತ್ತು ನಂಬರ್ ಇವರೆಲ್ಲರಿಗೂ ಸಿಗುತ್ತೆ, ಇವರದ್ದು ನಿಮಗೆ ಸಿಗುತ್ತೆ. ಎಲ್ಲರನ್ನೂ ಒಟ್ಟಿಗೆ ಆಕ್ಸೆಪ್ಟ್ ಮಾಡ್ಲಾ?',
+  },
+};
+/** Three or more waiting and at least two strong matches: accept them together. Otherwise one by one, best first. */
+export function groupOffer(total, best, server) {
+  if (total < 3 || best < 2) return {};
+  const offer_for = best < total ? 'best_matches' : 'everyone';
+  return { offer_for, offer_line: OFFER[server][offer_for] };
+}
 const NEXT_STEP =
   'If the owner has not yet said yes to the two-minute question in this call, your reply now is ONLY the Step 3 line, ending on that question: not a word about applicants until they answer it. ' +
   'The first row carries that person in `applicant`: say their study and experience from it. Before you describe anyone in a later row, call get_request_details for that row. ';
@@ -68,7 +84,9 @@ export default async function handler(req, res) {
       const about = await applicant(HOSTS[server], { 'x-api-key': key, 'x-acting-org-id': org }, rows[0].source_item_id);
       if (about) rows[0].applicant = about;
     }
-    return res.status(200).json({ meta: { total: meta.total, ...(v === '2' && { best_matches: ranked.filter((a) => a.strong).length }) }, actions: rows, next_step: (rows.length ? NEXT_STEP : '') + COUNT_STEP });
+    const best = ranked.filter((a) => a.strong).length;
+    const extra = v === '2' ? groupOffer(meta.total, best, server) : {};
+    return res.status(200).json({ meta: { total: meta.total, ...(v === '2' && { best_matches: best }) }, ...extra, actions: rows, next_step: (rows.length ? NEXT_STEP : '') + COUNT_STEP });
   } catch {
     return res.status(502).json({ error: 'UPSTREAM_UNREACHABLE' });
   }

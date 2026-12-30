@@ -53,13 +53,14 @@ async function acceptAll(req, res, base, headers) {
     const list = await fetch(`${base}/api/v1/action/fetch?${q}`, { headers, redirect: 'error', signal: AbortSignal.timeout(6000) });
     if (!list.ok) return res.status(502).json({ error: 'UPSTREAM_LIST_FAILED' });
     let waiting = (await list.json()).actions ?? [];
+    const open = waiting.length;
     if (who === 'best_matches') {
       // Same rule as the number the owner heard; filtering keeps the newest-first order pickTold relies on.
       const strong = new Set((await rankWaiting(base, headers['x-api-key'], waiting)).filter((a) => a.strong).map((a) => a.action_id));
       waiting = waiting.filter((a) => strong.has(a.action_id));
     }
     const rows = pickTold(waiting, told);
-    if (!rows.length) return res.status(200).json({ accepted: 0, not_saved: told });
+    if (!rows.length) return res.status(200).json({ accepted: 0, not_saved: told, left_open: open });
     const upstream = await fetch(`${base}/api/v1/action/update-status`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...headers },
@@ -70,7 +71,7 @@ async function acceptAll(req, res, base, headers) {
     const results = (await upstream.json()).results;
     if (!Array.isArray(results)) return res.status(502).json({ error: 'UPSTREAM_REFUSED' });
     const accepted = results.filter((r) => r.status === 'success').length;
-    return res.status(200).json({ accepted, not_saved: told - accepted, next_step: COUNT_STEP });
+    return res.status(200).json({ accepted, not_saved: told - accepted, left_open: open - accepted, next_step: COUNT_STEP });
   } catch {
     return res.status(502).json({ error: 'UPSTREAM_UNREACHABLE' });
   }
