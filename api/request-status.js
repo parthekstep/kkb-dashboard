@@ -13,6 +13,9 @@ import { HOSTS, UUID, rankWaiting } from './_match.js';
 // next person without looking them up. Anything that is not a JSON object is passed on untouched.
 const NEXT_STEP =
   "Before you speak about another waiting request, call get_request_details for that row, unless you already did in this call. You know nothing about that person until its result is back.";
+// DKB: the list may already carry the person (`applicant` in the row, waiting-requests v=2).
+const NEXT_STEP_DKB =
+  "Before you speak about another waiting request, you need that person's own details: `applicant` in their row of get_requests, or, if the row has none, get_request_details for that row first. Then say the whole applicant line, with the sentence that both sides get each other's name and number.";
 // KKB only (?bot=kkb). After a "no" the bot sometimes went straight to its next question and dropped the
 // news that an employer had accepted the caller's own application.
 const NEXT_STEP_KKB =
@@ -24,7 +27,7 @@ export function withNextStep(text, bot) {
   try {
     const body = JSON.parse(text);
     if (body === null || typeof body !== 'object' || Array.isArray(body)) return text;
-    return JSON.stringify({ ...body, next_step: bot === 'kkb' ? NEXT_STEP + NEXT_STEP_KKB : `${NEXT_STEP} ${COUNT_STEP}` });
+    return JSON.stringify({ ...body, next_step: bot === 'kkb' ? NEXT_STEP + NEXT_STEP_KKB : `${NEXT_STEP_DKB} ${COUNT_STEP}` });
   } catch {
     return text;
   }

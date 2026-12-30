@@ -30,6 +30,11 @@ export function groupOffer(total, best, server) {
 const NEXT_STEP =
   'If the owner has not yet said yes to the two-minute question in this call, your reply now is ONLY the Step 3 line, ending on that question: not a word about applicants until they answer it. ' +
   'The first row carries that person in `applicant`: say their study and experience from it. Before you describe anyone in a later row, call get_request_details for that row. ';
+// v=2: every row carries its person, because the bot sometimes skipped the lookup for the second one and asked
+// "shall I accept them?" with no details and no word about sharing numbers (`4043933e`).
+const NEXT_STEP_V2 =
+  'If the owner has not yet said yes to the two-minute question in this call, your reply now is ONLY the Step 3 line, ending on that question: not a word about applicants until they answer it. ' +
+  'Each row carries its own person in `applicant`: no lookup is needed. For EVERY person say the whole applicant line of Step 3A: role, study, experience, distance, that both sides get each other\'s name and number, then the question. Only a row without `applicant` needs get_request_details first. ';
 const COUNT_STEP =
   'Later, once the owner says a posting is still needed and nothing is missing on it, your whole reply is the get_candidate_count call: its result carries the line to say.';
 
@@ -81,12 +86,13 @@ export default async function handler(req, res) {
     const ranked = v === '2' ? await rankWaiting(HOSTS[server], key, actions) : actions;
     const rows = ranked.slice(0, 3).map(({ action_id, source_item_id, target_item_id, distance_m }) => ({ action_id, source_item_id, target_item_id, distance_m }));
     if (rows.length) {
-      const about = await applicant(HOSTS[server], { 'x-api-key': key, 'x-acting-org-id': org }, rows[0].source_item_id);
-      if (about) rows[0].applicant = about;
+      const headers = { 'x-api-key': key, 'x-acting-org-id': org };
+      const abouts = await Promise.all((v === '2' ? rows : rows.slice(0, 1)).map((row) => applicant(HOSTS[server], headers, row.source_item_id)));
+      abouts.forEach((about, i) => { if (about) rows[i].applicant = about; });
     }
     const best = ranked.filter((a) => a.strong).length;
     const extra = v === '2' ? groupOffer(meta.total, best, server) : {};
-    return res.status(200).json({ meta: { total: meta.total, ...(v === '2' && { best_matches: best }) }, ...extra, actions: rows, next_step: (rows.length ? NEXT_STEP : '') + COUNT_STEP });
+    return res.status(200).json({ meta: { total: meta.total, ...(v === '2' && { best_matches: best }) }, ...extra, actions: rows, next_step: (rows.length ? (v === '2' ? NEXT_STEP_V2 : NEXT_STEP) : '') + COUNT_STEP });
   } catch {
     return res.status(502).json({ error: 'UPSTREAM_UNREACHABLE' });
   }
