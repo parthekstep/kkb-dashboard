@@ -10,6 +10,15 @@
 import { HOSTS, UUID, strongNearby } from './_match.js';
 import { MAX_INVITES } from './candidate-count.js';
 
+// The line to say comes only with the real result, so a request that never went out cannot be announced.
+const SAY = {
+  gzb: { one: 'ठीक है, एक व्यक्ति को रिक्वेस्ट भेज दी है।', many: 'ठीक है, [sent शब्दों में] लोगों को रिक्वेस्ट भेज दी है।', none: 'ठीक है, रिक्वेस्ट अभी नहीं जा पाई।' },
+  dharwad: { one: 'ಸರಿ, ಒಬ್ಬರಿಗೆ ರಿಕ್ವೆಸ್ಟ್ ಕಳಿಸಿದ್ದೀನಿ.', many: 'ಸರಿ, [sent ಪದಗಳಲ್ಲಿ] ಜನರಿಗೆ ರಿಕ್ವೆಸ್ಟ್ ಕಳಿಸಿದ್ದೀನಿ.', none: 'ಸರಿ, ರಿಕ್ವೆಸ್ಟ್ ಈಗ ಹೋಗ್ಲಿಲ್ಲ.' },
+};
+export function inviteResult(sent, told, server) {
+  return { sent, not_sent: told - sent, say_line: SAY[server][sent === 0 ? 'none' : sent === 1 ? 'one' : 'many'] };
+}
+
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'POST') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
@@ -26,7 +35,7 @@ export default async function handler(req, res) {
 
   try {
     const people = (await strongNearby(base, key, job_id)).slice(0, told);
-    if (!people.length) return res.status(200).json({ sent: 0, not_sent: told });
+    if (!people.length) return res.status(200).json(inviteResult(0, told, req.query.server));
     const upstream = await fetch(`${base}/api/v1/action/perform/bulk`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': key, 'x-acting-org-id': org },
@@ -45,7 +54,7 @@ export default async function handler(req, res) {
     const results = (await upstream.json()).results;
     if (!Array.isArray(results)) return res.status(502).json({ error: 'UPSTREAM_REFUSED' });
     const sent = results.filter((r) => r.status === 'success').length;
-    return res.status(200).json({ sent, not_sent: told - sent });
+    return res.status(200).json(inviteResult(sent, told, req.query.server));
   } catch (e) {
     return res.status(e.status ?? 502).json({ error: 'UPSTREAM_UNREACHABLE' });
   }

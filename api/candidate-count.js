@@ -31,7 +31,7 @@ const LINES_V2 = {
   },
 };
 const INVITE_STEP =
-  'Say count_line word for word and end your turn there: it is a question. Only after a clear yes to it, your whole reply is the invite_best_matches call, with people_told = invite. A no sends nothing.';
+  'Say count_line word for word and end your turn there: it is a question. Only after a clear yes to it, your whole reply is the invite_best_matches call, with invite as given here. A no sends nothing.';
 export function inviteOffer(total, lang) {
   if (!total) return { total: 0, invite: 0, count_line: null };
   const L = LINES_V2[lang];

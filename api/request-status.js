@@ -33,6 +33,20 @@ export function withNextStep(text, bot) {
 // "Accept everyone" (?all=1). The bot sends only how many people the owner was told about; the ids never pass
 // through the model. Only the caller's own waiting applicants are read, and the oldest `told` of them are
 // accepted, so someone who applies after the number was spoken is never included.
+// The bot once answered "yes, send them requests" with this tool, then said two people were accepted (`1af51f89`).
+// So the line to say comes only with a real result, and a call that accepts nobody points back to the right tool.
+const SAY = {
+  gzb: { done: 'ठीक है, [accepted शब्दों में] लोग एक्सेप्ट हो गए।', left: ' बाकी [left_open शब्दों में] लोग अभी खुले रहेंगे।' },
+  dharwad: { done: 'ಸರಿ, [accepted ಪದಗಳಲ್ಲಿ] ಜನ ಆಕ್ಸೆಪ್ಟ್ ಆಯ್ತು.', left: ' ಉಳಿದ [left_open ಪದಗಳಲ್ಲಿ] ಜನರ ರಿಕ್ವೆಸ್ಟ್ ಹಾಗೇ ಇರುತ್ತೆ.' },
+};
+const NOBODY_STEP =
+  'Nobody was accepted, so never say anyone was. If the owner just said yes to sending requests to job seekers nearby, this was the wrong tool: your whole reply is the invite_best_matches call now.';
+export function groupResult(accepted, told, open, server, who) {
+  const r = { accepted, not_saved: told - accepted, left_open: open - accepted };
+  if (!who) return accepted ? { ...r, next_step: COUNT_STEP } : r;
+  if (!accepted) return { ...r, say_line: null, next_step: NOBODY_STEP };
+  return { ...r, say_line: SAY[server].done + (r.left_open > 0 ? SAY[server].left : ''), next_step: `Say say_line in full first. ${COUNT_STEP}` };
+}
 const MAX_ALL = 100; // the backend's own page limit
 export function pickTold(actions, told) {
   return actions
@@ -60,7 +74,7 @@ async function acceptAll(req, res, base, headers) {
       waiting = waiting.filter((a) => strong.has(a.action_id));
     }
     const rows = pickTold(waiting, told);
-    if (!rows.length) return res.status(200).json({ accepted: 0, not_saved: told, left_open: open });
+    if (!rows.length) return res.status(200).json(groupResult(0, told, open, req.query.server, who));
     const upstream = await fetch(`${base}/api/v1/action/update-status`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...headers },
@@ -71,7 +85,7 @@ async function acceptAll(req, res, base, headers) {
     const results = (await upstream.json()).results;
     if (!Array.isArray(results)) return res.status(502).json({ error: 'UPSTREAM_REFUSED' });
     const accepted = results.filter((r) => r.status === 'success').length;
-    return res.status(200).json({ accepted, not_saved: told - accepted, left_open: open - accepted, next_step: COUNT_STEP });
+    return res.status(200).json(groupResult(accepted, told, open, req.query.server, who));
   } catch {
     return res.status(502).json({ error: 'UPSTREAM_UNREACHABLE' });
   }
