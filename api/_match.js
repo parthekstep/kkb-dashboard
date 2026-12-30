@@ -1,16 +1,16 @@
 // Shared by the DKB relays: who is a strong match for a posting. (Files starting with _ are not deployed as routes.)
 //
 // The score is signals-search's own match score: how close a job seeker's profile is in meaning to the posting,
-// 0 to 100. Scores bunch together, so one fixed number does not work: for "Salesman" people wanting data entry
-// still scored 66 because the best was 77, and for "Channel Sales Manager" the best of 5,513 was 61 and wanted
-// other work. A strong match is therefore at least MIN_SCORE and within BAND points of the best person nearby.
-// Measured on live postings on both servers, 2026-12-31.
+// 0 to 100. Read by hand on about 150 real posting and job seeker pairs from both servers (2026-12-31): around a
+// quarter of pairs at 62 to 64 made sense ("Welder" and an anganwadi worker), half at 64 to 68, 80% at 68 to 70 and
+// nearly 90% above 70. Hence MIN_SCORE. Where the best person nearby scores much higher, the 68s are the weak ones,
+// hence BAND: a strong match is also within that many points of the best person nearby.
 export const HOSTS = {
   gzb: 'https://jobs.rojgarmitra.org.in',
   dharwad: 'https://dharwad-signals.bluedotseconomy.org',
 };
 export const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-export const MIN_SCORE = 62;
+export const MIN_SCORE = 68;
 export const BAND = 7;
 export const RADIUS_M = 20000;
 export const PAGE = 100; // the search's page limit
