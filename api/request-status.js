@@ -7,11 +7,7 @@
 //
 // It holds no credentials: the caller's own x-api-key and x-acting-org-id are forwarded, and only to
 // the two hosts below. Nothing is stored or logged.
-const HOSTS = {
-  gzb: 'https://jobs.rojgarmitra.org.in',
-  dharwad: 'https://dharwad-signals.bluedotseconomy.org',
-};
-const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+import { HOSTS, UUID, rankWaiting } from './_match.js';
 
 // Read by the voice bot at the moment it is about to move on. Without it the bot sometimes described the
 // next person without looking them up. Anything that is not a JSON object is passed on untouched.
@@ -44,7 +40,8 @@ export function pickTold(actions, told) {
     .slice(-told);
 }
 async function acceptAll(req, res, base, headers) {
-  const { acting_as_user_id, people_told, consent } = req.body ?? {};
+  const { acting_as_user_id, people_told, consent, who } = req.body ?? {};
+  if (who !== undefined && who !== 'everyone' && who !== 'best_matches') return res.status(400).json({ error: 'INVALID_WHO' });
   const told = Number(people_told);
   if (!UUID.test(acting_as_user_id)) return res.status(400).json({ error: 'INVALID_ID' });
   if (!Number.isInteger(told) || told < 1 || told > MAX_ALL) return res.status(400).json({ error: 'INVALID_PEOPLE_TOLD' });
@@ -55,7 +52,13 @@ async function acceptAll(req, res, base, headers) {
     });
     const list = await fetch(`${base}/api/v1/action/fetch?${q}`, { headers, redirect: 'error', signal: AbortSignal.timeout(6000) });
     if (!list.ok) return res.status(502).json({ error: 'UPSTREAM_LIST_FAILED' });
-    const rows = pickTold((await list.json()).actions ?? [], told);
+    let waiting = (await list.json()).actions ?? [];
+    if (who === 'best_matches') {
+      // Same rule as the number the owner heard; filtering keeps the newest-first order pickTold relies on.
+      const strong = new Set((await rankWaiting(base, headers['x-api-key'], waiting)).filter((a) => a.strong).map((a) => a.action_id));
+      waiting = waiting.filter((a) => strong.has(a.action_id));
+    }
+    const rows = pickTold(waiting, told);
     if (!rows.length) return res.status(200).json({ accepted: 0, not_saved: told });
     const upstream = await fetch(`${base}/api/v1/action/update-status`, {
       method: 'POST',

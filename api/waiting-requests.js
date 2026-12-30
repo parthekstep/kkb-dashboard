@@ -7,11 +7,10 @@
 //
 // It holds no credentials: the caller's own x-api-key and x-acting-org-id are forwarded, and only to the two
 // hosts below. Nothing is stored or logged.
-const HOSTS = {
-  gzb: 'https://jobs.rojgarmitra.org.in',
-  dharwad: 'https://dharwad-signals.bluedotseconomy.org',
-};
-const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+//
+// ?v=2 (2026-12-31): best match first instead of newest first, by the platform's match score, and best_matches =
+// how many of everyone waiting are a strong match, so the bot can offer to accept those first.
+import { HOSTS, UUID, PAGE, rankWaiting } from './_match.js';
 const NEXT_STEP =
   'If the owner has not yet said yes to the two-minute question in this call, your reply now is ONLY the Step 3 line, ending on that question: not a word about applicants until they answer it. ' +
   'The first row carries that person in `applicant`: say their study and experience from it. Before you describe anyone in a later row, call get_request_details for that row. ';
@@ -44,7 +43,7 @@ async function applicant(base, headers, item_id) {
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'GET') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
-  const { server, acting_as_user_id } = req.query;
+  const { server, acting_as_user_id, v } = req.query;
   if (!Object.hasOwn(HOSTS, server)) return res.status(400).json({ error: 'UNKNOWN_SERVER' });
   const key = req.headers['x-api-key'];
   const org = req.headers['x-acting-org-id'];
@@ -53,7 +52,7 @@ export default async function handler(req, res) {
 
   try {
     const q = new URLSearchParams({
-      acting_as_user_id, ownership_role: 'received', action_status: 'created', action_type: 'apply', sort: 'recent', limit: '3',
+      acting_as_user_id, ownership_role: 'received', action_status: 'created', action_type: 'apply', sort: 'recent', limit: v === '2' ? String(PAGE) : '3',
     });
     const upstream = await fetch(`${HOSTS[server]}/api/v1/action/fetch?${q}`, {
       headers: { 'x-api-key': key, 'x-acting-org-id': org },
@@ -63,12 +62,13 @@ export default async function handler(req, res) {
     if (!upstream.ok) return res.status(upstream.status).json({ error: 'LIST_FAILED' });
     const { meta, actions } = await upstream.json();
     if (!Number.isInteger(meta?.total) || !Array.isArray(actions)) return res.status(502).json({ error: 'UNEXPECTED_REPLY' });
-    const rows = actions.map(({ action_id, source_item_id, target_item_id, distance_m }) => ({ action_id, source_item_id, target_item_id, distance_m }));
+    const ranked = v === '2' ? await rankWaiting(HOSTS[server], key, actions) : actions;
+    const rows = ranked.slice(0, 3).map(({ action_id, source_item_id, target_item_id, distance_m }) => ({ action_id, source_item_id, target_item_id, distance_m }));
     if (rows.length) {
       const about = await applicant(HOSTS[server], { 'x-api-key': key, 'x-acting-org-id': org }, rows[0].source_item_id);
       if (about) rows[0].applicant = about;
     }
-    return res.status(200).json({ meta: { total: meta.total }, actions: rows, next_step: (rows.length ? NEXT_STEP : '') + COUNT_STEP });
+    return res.status(200).json({ meta: { total: meta.total, ...(v === '2' && { best_matches: ranked.filter((a) => a.strong).length }) }, actions: rows, next_step: (rows.length ? NEXT_STEP : '') + COUNT_STEP });
   } catch {
     return res.status(502).json({ error: 'UPSTREAM_UNREACHABLE' });
   }

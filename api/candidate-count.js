@@ -6,25 +6,60 @@
 //
 // It holds no credentials: the caller's own x-api-key is forwarded, and only to the two hosts below.
 // Nothing is stored or logged.
-const HOSTS = {
-  gzb: 'https://jobs.rojgarmitra.org.in',
-  dharwad: 'https://dharwad-signals.bluedotseconomy.org',
-};
+//
+// ?v=2 (2026-12-31): counts strong matches by the platform's match score instead of people whose profile holds the
+// role's words. The words found nobody for most postings ("Salesman": 0, while the best match scored 77). The line
+// also offers to send a request to the best of them (api/invite-matches.js).
+import { HOSTS, UUID, PAGE, strongNearby } from './_match.js';
+export const MAX_INVITES = 10;
 const LINES = {
   hi: 'आपके आसपास बीस किलोमीटर के अंदर [total शब्दों में] लोग [role] का काम ढूंढ रहे हैं।',
   kn: 'ನಿಮ್ಮ ಸುತ್ತಮುತ್ತ ಇಪ್ಪತ್ತು ಕಿಲೋಮೀಟರ್ ಒಳಗೆ [total ಪದಗಳಲ್ಲಿ] ಜನ [role] ಕೆಲಸ ಹುಡುಕ್ತಾ ಇದ್ದಾರೆ.',
 };
-const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const LINES_V2 = {
+  hi: {
+    many: 'आपके आसपास बीस किलोमीटर के अंदर {n} लोग इस काम के लिए अच्छे मैच हैं। क्या मैं इनमें से सबसे अच्छे {k} लोगों को आपकी तरफ़ से रिक्वेस्ट भेज दूँ? जो हाँ कहेंगे, उनका और आपका नाम और नंबर एक-दूसरे को मिल जाएगा।',
+    few: 'आपके आसपास बीस किलोमीटर के अंदर {n} लोग इस काम के लिए अच्छे मैच हैं। क्या मैं इन सबको आपकी तरफ़ से रिक्वेस्ट भेज दूँ? जो हाँ कहेंगे, उनका और आपका नाम और नंबर एक-दूसरे को मिल जाएगा।',
+    one: 'आपके आसपास बीस किलोमीटर के अंदर एक व्यक्ति इस काम के लिए अच्छा मैच है। क्या मैं उन्हें आपकी तरफ़ से रिक्वेस्ट भेज दूँ? वे हाँ कहेंगे, तो आप दोनों का नाम और नंबर एक-दूसरे को मिल जाएगा।',
+    n: '[total शब्दों में]', k: 'दस', full: 'सौ से ज़्यादा',
+  },
+  kn: {
+    many: 'ನಿಮ್ಮ ಸುತ್ತಮುತ್ತ ಇಪ್ಪತ್ತು ಕಿಲೋಮೀಟರ್ ಒಳಗೆ {n} ಜನ ಈ ಕೆಲಸಕ್ಕೆ ಚೆನ್ನಾಗಿ ಮ್ಯಾಚ್ ಆಗ್ತಾರೆ. ಇವರಲ್ಲಿ ತುಂಬಾ ಚೆನ್ನಾಗಿ ಮ್ಯಾಚ್ ಆಗೋ {k} ಜನರಿಗೆ ನಿಮ್ಮ ಕಡೆಯಿಂದ ರಿಕ್ವೆಸ್ಟ್ ಕಳಿಸ್ಲಾ? ಯಾರು ಹೌದು ಅಂತಾರೋ, ಅವರ ಮತ್ತು ನಿಮ್ಮ ಹೆಸರು, ನಂಬರ್ ಒಬ್ಬರಿಗೊಬ್ಬರಿಗೆ ಸಿಗುತ್ತೆ.',
+    few: 'ನಿಮ್ಮ ಸುತ್ತಮುತ್ತ ಇಪ್ಪತ್ತು ಕಿಲೋಮೀಟರ್ ಒಳಗೆ {n} ಜನ ಈ ಕೆಲಸಕ್ಕೆ ಚೆನ್ನಾಗಿ ಮ್ಯಾಚ್ ಆಗ್ತಾರೆ. ಇವರೆಲ್ಲರಿಗೂ ನಿಮ್ಮ ಕಡೆಯಿಂದ ರಿಕ್ವೆಸ್ಟ್ ಕಳಿಸ್ಲಾ? ಯಾರು ಹೌದು ಅಂತಾರೋ, ಅವರ ಮತ್ತು ನಿಮ್ಮ ಹೆಸರು, ನಂಬರ್ ಒಬ್ಬರಿಗೊಬ್ಬರಿಗೆ ಸಿಗುತ್ತೆ.',
+    one: 'ನಿಮ್ಮ ಸುತ್ತಮುತ್ತ ಇಪ್ಪತ್ತು ಕಿಲೋಮೀಟರ್ ಒಳಗೆ ಒಬ್ಬರು ಈ ಕೆಲಸಕ್ಕೆ ಚೆನ್ನಾಗಿ ಮ್ಯಾಚ್ ಆಗ್ತಾರೆ. ಅವರಿಗೆ ನಿಮ್ಮ ಕಡೆಯಿಂದ ರಿಕ್ವೆಸ್ಟ್ ಕಳಿಸ್ಲಾ? ಅವರು ಹೌದು ಅಂದ್ರೆ, ನಿಮ್ಮಿಬ್ಬರ ಹೆಸರು, ನಂಬರ್ ಒಬ್ಬರಿಗೊಬ್ಬರಿಗೆ ಸಿಗುತ್ತೆ.',
+    n: '[total ಪದಗಳಲ್ಲಿ]', k: 'ಹತ್ತು', full: 'ನೂರಕ್ಕಿಂತ ಹೆಚ್ಚು',
+  },
+};
+const INVITE_STEP =
+  'Say count_line word for word and end your turn there: it is a question. Only after a clear yes to it, your whole reply is the invite_best_matches call, with people_told = invite. A no sends nothing.';
+export function inviteOffer(total, lang) {
+  if (!total) return { total: 0, invite: 0, count_line: null };
+  const L = LINES_V2[lang];
+  const line = total === 1 ? L.one : total <= MAX_INVITES ? L.few : L.many;
+  return {
+    total,
+    invite: Math.min(total, MAX_INVITES),
+    count_line: line.replace('{n}', total >= PAGE ? L.full : L.n).replace('{k}', L.k),
+    next_step: INVITE_STEP,
+  };
+}
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'POST') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
-  const { server, lang } = req.query;
+  const { server, lang, v } = req.query;
   if (!Object.hasOwn(HOSTS, server) || !Object.hasOwn(LINES, lang)) return res.status(400).json({ error: 'UNKNOWN_SERVER_OR_LANG' });
   const key = req.headers['x-api-key'];
   if (!key) return res.status(401).json({ error: 'MISSING_CREDENTIALS' });
   const { job_id, role } = req.body ?? {};
   if (!UUID.test(job_id)) return res.status(400).json({ error: 'INVALID_JOB_ID' });
+  if (v === '2') {
+    try {
+      return res.status(200).json(inviteOffer((await strongNearby(HOSTS[server], key, job_id)).length, lang));
+    } catch (e) {
+      return res.status(e.status ?? 502).json({ error: 'SEARCH_FAILED' });
+    }
+  }
   if (typeof role !== 'string' || !role.trim() || role.length > 100) return res.status(400).json({ error: 'INVALID_ROLE' });
 
   try {
