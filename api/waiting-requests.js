@@ -27,6 +27,10 @@ export function groupOffer(total, best, server) {
   const offer_for = best < total ? 'best_matches' : 'everyone';
   return { offer_for, offer_line: OFFER[server][offer_for] };
 }
+// Whole kilometres, at least one ("about zero kilometres away", `6079f5a8`); left out when unknown or above fifty.
+export function distanceKm(m) {
+  return typeof m === 'number' && m <= 50000 ? { distance_km: Math.max(1, Math.round(m / 1000)) } : {};
+}
 const NEXT_STEP =
   'If the owner has not yet said yes to the two-minute question in this call, your reply now is ONLY the Step 3 line, ending on that question: not a word about applicants until they answer it. ' +
   'The first row carries that person in `applicant`: say their study and experience from it. Before you describe anyone in a later row, call get_request_details for that row. ';
@@ -84,7 +88,7 @@ export default async function handler(req, res) {
     const { meta, actions } = await upstream.json();
     if (!Number.isInteger(meta?.total) || !Array.isArray(actions)) return res.status(502).json({ error: 'UNEXPECTED_REPLY' });
     const ranked = v === '2' ? await rankWaiting(HOSTS[server], key, actions) : actions;
-    const rows = ranked.slice(0, 3).map(({ action_id, source_item_id, target_item_id, distance_m }) => ({ action_id, source_item_id, target_item_id, distance_m }));
+    const rows = ranked.slice(0, 3).map(({ action_id, source_item_id, target_item_id, distance_m }) => ({ action_id, source_item_id, target_item_id, ...(v === '2' ? distanceKm(distance_m) : { distance_m }) }));
     if (rows.length) {
       const headers = { 'x-api-key': key, 'x-acting-org-id': org };
       const abouts = await Promise.all((v === '2' ? rows : rows.slice(0, 1)).map((row) => applicant(HOSTS[server], headers, row.source_item_id)));
